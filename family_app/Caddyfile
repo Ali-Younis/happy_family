@@ -1,0 +1,17 @@
+# Replace with your actual domain (must point to your Contabo VM IP via DNS A record)
+# Caddy automatically provisions and renews the SSL certificate via Let's Encrypt.
+
+{$DOMAIN} {
+    reverse_proxy familyhub:3000
+
+    # Security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    encode gzip
+}

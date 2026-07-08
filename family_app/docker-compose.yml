@@ -1,0 +1,40 @@
+services:
+
+  # ── React frontend (Nginx) ───────────────────────────────────────────────────
+  familyhub:
+    build:
+      context: .
+      args:
+        VITE_SUPABASE_URL:              ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY:         ${VITE_SUPABASE_ANON_KEY}
+        VITE_FIREBASE_API_KEY:          ${VITE_FIREBASE_API_KEY:-}
+        VITE_FIREBASE_PROJECT_ID:       ${VITE_FIREBASE_PROJECT_ID:-}
+        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID:-}
+        VITE_FIREBASE_APP_ID:           ${VITE_FIREBASE_APP_ID:-}
+        VITE_FIREBASE_VAPID_KEY:        ${VITE_FIREBASE_VAPID_KEY:-}
+    image: familyhub:latest
+    container_name: familyhub
+    restart: unless-stopped
+    # Only Caddy talks to this container — not exposed to the internet directly
+    expose:
+      - "3000"
+
+  # ── Caddy (HTTPS + auto SSL via Let's Encrypt) ────────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: familyhub-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # SSL certs persisted here
+      - caddy_config:/config
+    depends_on:
+      - familyhub
+
+volumes:
+  caddy_data:
+  caddy_config:
