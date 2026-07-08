@@ -1,7 +1,15 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getToken, onMessage } from 'firebase/messaging'
-import { getFirebaseMessaging } from '../lib/firebase'
 import { supabase } from '../lib/supabase'
+
+const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY
+
+// Convert the VAPID public key from base64url to a Uint8Array
+function urlBase64ToUint8Array(b64) {
+  const padding = '='.repeat((4 - (b64.length % 4)) % 4)
+  const base64  = (b64 + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw     = atob(base64)
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)))
+}
 
 export default function usePushNotifications(profile) {
   const [permission, setPermission] = useState(
@@ -9,43 +17,37 @@ export default function usePushNotifications(profile) {
   )
 
   const register = useCallback(async () => {
-    if (typeof Notification === 'undefined') return
-    if (!profile?.id) return
-
-    const messaging = await getFirebaseMessaging()
-    if (!messaging) return  // Firebase not configured or browser unsupported
+    if (!profile?.id || !VAPID_PUBLIC_KEY) return
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return
 
     try {
-      const token = await getToken(messaging, {
-        vapidKey:            import.meta.env.VITE_FIREBASE_VAPID_KEY,
-        serviceWorkerRegistration: await navigator.serviceWorker.ready,
+      const registration = await navigator.serviceWorker.ready
+
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly:      true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
       })
 
-      if (token) {
-        await supabase
-          .from('push_tokens')
-          .upsert({ profile_id: profile.id, token }, { onConflict: 'profile_id,token' })
-      }
+      await supabase.from('push_subscriptions').upsert(
+        {
+          profile_id:   profile.id,
+          endpoint:     subscription.endpoint,
+          subscription: subscription.toJSON(),
+        },
+        { onConflict: 'profile_id,endpoint' }
+      )
     } catch (err) {
-      console.warn('Push token registration failed:', err.message)
+      console.warn('Push subscription failed:', err.message)
     }
-
-    // Handle foreground messages (show as in-app toast or rely on AlertOverlay)
-    onMessage(messaging, (payload) => {
-      // Foreground push arrives here; the Supabase Realtime subscription already
-      // handles in-app display via AlertOverlay, so we do nothing extra.
-      console.log('Foreground push received:', payload.notification?.title)
-    })
   }, [profile?.id])
 
   const requestPermission = useCallback(async () => {
     if (typeof Notification === 'undefined') return
     const perm = await Notification.requestPermission()
     setPermission(perm)
-    if (perm === 'granted') await register()
+    if (perm === 'granted') register()
   }, [register])
 
-  // Auto-register if permission was already granted (e.g. returning user)
   useEffect(() => {
     if (permission === 'granted') register()
   }, [permission, register])

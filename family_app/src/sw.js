@@ -1,52 +1,55 @@
 // Service worker — processed by vite-plugin-pwa (injectManifest mode)
-// Handles: Workbox precaching + Firebase Cloud Messaging background push
+// Handles: Workbox precaching + Web Push API (no Firebase needed)
 
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching'
 import { clientsClaim } from 'workbox-core'
 
 // ── Workbox ───────────────────────────────────────────────────────────────────
-// self.__WB_MANIFEST is replaced at build time with the precache asset list
 precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 clientsClaim()
 self.skipWaiting()
 
-// ── Firebase Cloud Messaging (background messages only) ───────────────────────
-// Only initialise if Firebase env vars are present in the build
-const FCM_CONFIGURED = !!(
-  import.meta.env.VITE_FIREBASE_API_KEY &&
-  import.meta.env.VITE_FIREBASE_PROJECT_ID
-)
+// ── Web Push: background notification display ─────────────────────────────────
+self.addEventListener('push', (event) => {
+  if (!event.data) return
 
-if (FCM_CONFIGURED) {
-  // Use the compat build via importScripts so it works reliably in all SW contexts
-  importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js')
-  importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js')
+  let payload = {}
+  try { payload = event.data.json() } catch { payload = { body: event.data.text() } }
 
-  // eslint-disable-next-line no-undef
-  firebase.initializeApp({
-    apiKey:            import.meta.env.VITE_FIREBASE_API_KEY,
-    authDomain:        `${import.meta.env.VITE_FIREBASE_PROJECT_ID}.firebaseapp.com`,
-    projectId:         import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    storageBucket:     `${import.meta.env.VITE_FIREBASE_PROJECT_ID}.appspot.com`,
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    appId:             import.meta.env.VITE_FIREBASE_APP_ID,
-  })
+  const title   = payload.title ?? 'Family Hub'
+  const options = {
+    body:        payload.body ?? '',
+    icon:        '/icon.svg',
+    badge:       '/icon.svg',
+    tag:         'familyhub-alert',
+    renotify:    true,
+    requireInteraction: true,        // stay visible until tapped
+    vibrate:     [300, 100, 300, 100, 300],
+    silent:      false,              // play the OS notification sound
+    data:        { url: payload.url ?? '/' },
+  }
 
-  // eslint-disable-next-line no-undef
-  const messaging = firebase.messaging()
+  event.waitUntil(
+    self.registration.showNotification(title, options)
+  )
+})
 
-  messaging.onBackgroundMessage((payload) => {
-    const title = payload.notification?.title ?? 'Family Hub'
-    const body  = payload.notification?.body  ?? ''
+// ── Notification click: focus or open the app ────────────────────────────────
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
 
-    self.registration.showNotification(title, {
-      body,
-      icon:     '/icon.svg',
-      badge:    '/icon.svg',
-      tag:      'familyhub-alert',
-      renotify: true,
-      vibrate:  [200, 100, 200],
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      const target = event.notification.data?.url ?? '/'
+      const existing = list.find(c => c.url.includes(self.location.origin))
+      if (existing) {
+        existing.focus()
+        existing.navigate(target)
+      } else {
+        clients.openWindow(target)
+      }
     })
-  })
-}
+  )
+})
+

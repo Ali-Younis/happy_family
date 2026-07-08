@@ -90,21 +90,9 @@ const useAlertsStore = create((set, get) => ({
 
     if (!error) {
       set(s => ({ alerts: [data, ...s.alerts] }))
-
-      // Fire-and-forget push notification to each of the child's registered devices
-      const { data: tokens } = await supabase
-        .from('push_tokens')
-        .select('token')
-        .eq('profile_id', targetChildId)
-
-      if (tokens?.length) {
-        const title = 'Family Hub 🔔'
-        const body  = message.startsWith('🏆') ? message : message
-        tokens.forEach(({ token }) => {
-          supabase.functions.invoke('send-push', { body: { token, title, body } })
-            .catch(() => {}) // never block the UI on a push failure
-        })
-      }
+      // Push notification is handled server-side by the Supabase Database Webhook
+      // (Dashboard → Database → Webhooks → trigger-adhoc-push → adhoc_alerts INSERT)
+      // No client-side invocation needed — prevents double notifications.
     }
 
     return { data, error }
